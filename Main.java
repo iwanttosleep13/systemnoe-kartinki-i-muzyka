@@ -1,53 +1,40 @@
+import java.awt.Desktop;
 import java.nio.file.*;
-import java.io.InputStream;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Scanner;
 
 public class Main {
+    static class Loader extends Thread {
+        String[] pair;
+        boolean ready = false;
+        Loader(String line) { pair = Download.parse(line); }
+        public void run() {
+            try {
+                Download.save(pair[0], Path.of(pair[1]));
+                ready = true;
+            } catch (Exception e) {
+                System.out.println("ошибка: " + e.getMessage());
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
-        Path list = Path.of(args.length == 0 ? "links.txt" : args[0]);
-        List<String> lines = Files.readAllLines(list);
-        if (lines.size() != 2) {
-            System.out.println("в файле должно быть две строки");
-            return;
-        }
-        String[] image = Download.parse(lines.get(0));
-        String[] music = Download.parse(lines.get(1));
-        AtomicBoolean musicReady = new AtomicBoolean(false);
-        Thread picture = new Thread(() -> load(image));
-        Thread sound = new Thread(() -> musicReady.set(load(music)));
-
-        // запускаем скачивание двух файлов одновременно
+        String file = "links.txt";
+        if (args.length > 0) file = args[0];
+        Scanner sc = new Scanner(Path.of(file));
+        // первая строка - картинка, вторая - музыка
+        Loader picture = new Loader(sc.nextLine());
+        Loader music = new Loader(sc.nextLine());
+        sc.close();
         picture.start();
-        sound.start();
+        music.start();
         picture.join();
-        sound.join();
+        music.join();
 
-        if (musicReady.get()) {
-            play(Path.of(music[1]));
-        }
-    }
-
-    static boolean load(String[] pair) {
-        try {
-            Download.save(pair[0], Path.of(pair[1]));
-            return true;
-        } catch (Exception e) {
-            System.out.println("ошибка: " + e.getMessage());
-            return false;
-        }
-    }
-
-    static void play(Path file) {
-        // для mp3 нужна библиотека jlayer
-        try (InputStream in = Files.newInputStream(file)) {
-            Class<?> type = Class.forName("javazoom.jl.player.Player");
-            Object player = type.getConstructor(InputStream.class).newInstance(in);
-            type.getMethod("play").invoke(player);
-        } catch (ClassNotFoundException e) {
-            System.out.println("подключи jlayer для воспроизведения mp3");
-        } catch (Exception e) {
-            System.out.println("ошибка воспроизведения: " + e.getMessage());
+        // открываем музыку обычным плеером компьютера
+        if (music.ready && Desktop.isDesktopSupported()) {
+            Desktop.getDesktop().open(Path.of(music.pair[1]).toFile());
+        } else if (music.ready) {
+            System.out.println("музыка сохранена, открой файл в плеере");
         }
     }
 }
